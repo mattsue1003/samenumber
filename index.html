@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>數字矩陣尋寶 - 相同配對大挑戰</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Tone.js 用於產生節拍器音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            overflow: hidden; 
+            touch-action: manipulation; 
+        }
+
+        #game-wrapper {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #0f172a; 
+            overflow: hidden;
+        }
+
+        .game-screen {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #0f172a;
+        }
+
+        #settings-screen {
+            /* 讓設定畫面置中但可滾動 */
+            justify-content: flex-start; 
+        }
+
+        #game-screen {
+            justify-content: flex-start;
+        }
+
+        #number-grid {
+            display: grid;
+            gap: 8px;
+            width: 95%;
+            max-width: 1400px;
+            margin: 0 auto;
+            flex-grow: 1;
+            padding-bottom: 20px;
+        }
+
+        .grid-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(145deg, #1e293b, #334155);
+            border: 2px solid #475569;
+            border-radius: clamp(8px, 2vw, 16px);
+            color: #f8fafc;
+            font-weight: bold;
+            font-size: clamp(2.5rem, 8vmin, 6rem); /* 放大字體：提高最小與最大字級限制 */
+            user-select: none;
+            transition: all 0.1s ease;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 節拍器視覺效果 */
+        #beat-indicator {
+            transition: background-color 0.1s ease;
+        }
+        .beat-flash {
+            background-color: #ef4444 !important;
+            box-shadow: 0 0 20px #ef4444;
+        }
+
+        /* --- 多色答案公佈動畫設定 --- */
+        /* 第一組顏色：翠綠色 (Emerald) */
+        .reveal-color-0 {
+            background: #10b981 !important; 
+            border-color: #ffffff !important;
+            transform: scale(1.1) !important;
+            box-shadow: 0 0 30px #10b981 !important;
+            z-index: 10; position: relative;
+            animation: pulse-reveal-0 1s infinite;
+        }
+        @keyframes pulse-reveal-0 {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.8); }
+            70% { box-shadow: 0 0 0 25px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        /* 第二組顏色：藍色 (Blue) */
+        .reveal-color-1 {
+            background: #3b82f6 !important; 
+            border-color: #ffffff !important;
+            transform: scale(1.1) !important;
+            box-shadow: 0 0 30px #3b82f6 !important;
+            z-index: 10; position: relative;
+            animation: pulse-reveal-1 1s infinite;
+        }
+        @keyframes pulse-reveal-1 {
+            0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.8); }
+            70% { box-shadow: 0 0 0 25px rgba(59, 130, 246, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+
+        /* 第三組顏色：玫瑰紅 (Rose) */
+        .reveal-color-2 {
+            background: #f43f5e !important; 
+            border-color: #ffffff !important;
+            transform: scale(1.1) !important;
+            box-shadow: 0 0 30px #f43f5e !important;
+            z-index: 10; position: relative;
+            animation: pulse-reveal-2 1s infinite;
+        }
+        @keyframes pulse-reveal-2 {
+            0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.8); }
+            70% { box-shadow: 0 0 0 25px rgba(244, 63, 94, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+        }
+
+        /* 隱藏 YouTube Player */
+        #yt-player {
+            position: absolute;
+            width: 0;
+            height: 0;
+            left: -9999px;
+        }
+
+        /* 自訂拉桿樣式 */
+        input[type=range] {
+            accent-color: #10b981;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- 隱藏的 YouTube 音樂播放器容器 -->
+    <div id="yt-player"></div>
+
+    <div id="game-wrapper">
+
+        <!-- 畫面 1: 設定畫面 -->
+        <div id="settings-screen" class="game-screen z-30 overflow-y-auto px-4 py-8 md:justify-center">
+            <div class="max-w-3xl w-full space-y-6 flex flex-col items-center pb-20 md:pb-0">
+                
+                <div class="text-center space-y-2 mt-4 md:mt-0">
+                    <h1 class="text-4xl md:text-5xl font-bold text-emerald-400">相同數字尋寶</h1>
+                    <p class="text-lg md:text-xl text-slate-300">結合原地踏步的雙效體智挑戰</p>
+                    <p class="text-base md:text-lg text-emerald-300 mt-2 font-medium tracking-wide">設計者：鍾孟修 職能治療師</p>
+                </div>
+
+                <!-- 玩法說明 -->
+                <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 w-full shadow-lg">
+                    <h3 class="text-xl font-bold text-amber-400 mb-2">🧠 團體玩法規則：</h3>
+                    <ul class="list-disc list-inside text-base md:text-lg text-slate-200 space-y-1">
+                        <li>聽節拍器，全體保持<span class="text-amber-400 font-bold">原地踏步</span>。</li>
+                        <li>在畫面中尋找<span class="text-emerald-400 font-bold">「相同的數字」</span>，找到後立刻<span class="text-emerald-400 font-bold">大聲唸出來</span>！</li>
+                        <li>倒數結束後，<span class="text-blue-300">不同組的配對數字會顯示不同顏色</span>。</li>
+                    </ul>
+                </div>
+
+                <!-- 參數設定表單 -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+                    
+                    <!-- 遊戲設定區 -->
+                    <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 space-y-4">
+                        <h4 class="text-emerald-400 font-bold text-lg border-b border-slate-600 pb-2">遊戲參數設定</h4>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1">相同數字組數</label>
+                            <select id="setting-match-pairs" class="w-full p-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="1" selected>固定 1 組相同</option>
+                                <option value="2">固定 2 組相同</option>
+                                <option value="3">固定 3 組相同</option>
+                                <option value="random">隨機 1-3 組相同</option>
+                            </select>
+                        </div>
+                        
+                        <!-- 難易度設定 -->
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1">難易度 (網格數量大小)</label>
+                            <select id="setting-difficulty" class="w-full p-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="easy" selected>簡單 (數量少，字體大)</option>
+                                <option value="medium">中等 (數量適中)</option>
+                                <option value="hard">困難 (數量多，滿版)</option>
+                            </select>
+                        </div>
+                        
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1">每題思考(秒)</label>
+                                <input type="number" id="setting-round-time" value="8" min="3" class="w-full p-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-xl text-center outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1">總題數</label>
+                                <input type="number" id="setting-total-rounds" value="10" min="1" class="w-full p-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-xl text-center outline-none">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1">踏步節拍器速度 (BPM)</label>
+                            <input type="number" id="setting-bpm" value="100" min="40" max="180" step="5" class="w-full p-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-xl text-center outline-none">
+                        </div>
+                    </div>
+
+                    <!-- 音訊設定區 -->
+                    <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 space-y-4">
+                        <div class="flex justify-between items-center border-b border-slate-600 pb-2">
+                            <h4 class="text-emerald-400 font-bold text-lg">音訊與音量控制</h4>
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" id="setting-bgm-enable" checked class="w-5 h-5 accent-emerald-500 rounded">
+                                <span class="text-slate-300 text-sm">開啟背景音樂</span>
+                            </label>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-sm text-slate-300 mb-1">
+                                <span>背景音樂音量</span>
+                                <span id="val-bgm">50%</span>
+                            </div>
+                            <input type="range" id="vol-bgm" min="0" max="100" value="50" class="w-full h-2 rounded-lg appearance-none bg-slate-700 cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-sm text-slate-300 mb-1">
+                                <span>公佈答案音效</span>
+                                <span id="val-sfx">80%</span>
+                            </div>
+                            <input type="range" id="vol-sfx" min="0" max="100" value="80" class="w-full h-2 rounded-lg appearance-none bg-slate-700 cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-sm text-slate-300 mb-1">
+                                <span>節拍器音量</span>
+                                <span id="val-tick">80%</span>
+                            </div>
+                            <input type="range" id="vol-tick" min="0" max="100" value="80" class="w-full h-2 rounded-lg appearance-none bg-slate-700 cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+
+                <button id="start-btn" class="w-full py-4 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-2xl font-bold transition-transform transform hover:scale-105 shadow-[0_0_15px_rgba(16,185,129,0.5)] mt-4">
+                    開始挑戰
+                </button>
+            </div>
+        </div>
+
+        <!-- 畫面 2: 準備倒數畫面 -->
+        <div id="countdown-screen" class="game-screen z-20 hidden items-center justify-center">
+            <h2 class="text-4xl md:text-6xl font-bold text-amber-400 mb-8 text-center">準備開始原地踏步！</h2>
+            <div id="countdown-text" class="text-8xl md:text-[150px] font-black text-white drop-shadow-2xl">3</div>
+        </div>
+
+        <!-- 畫面 3: 遊戲主畫面 -->
+        <div id="game-screen" class="game-screen z-10 hidden pt-4">
+            
+            <!-- 頂部資訊列 (使用獨立 ID 以便動態計算高度) -->
+            <div id="game-header" class="w-full px-3 md:px-6 flex flex-col md:flex-row justify-between items-center mb-3 gap-y-2">
+                
+                <!-- 手機版：上方資訊列 -->
+                <div class="flex w-full justify-between items-center md:w-auto flex-shrink-0">
+                    <div class="flex items-center space-x-2 md:space-x-3">
+                        <div id="beat-indicator" class="w-6 h-6 md:w-8 md:h-8 rounded-full bg-slate-700 border-2 border-slate-500 flex-shrink-0"></div>
+                        <!-- 加入 whitespace-nowrap 防止文字換行 -->
+                        <span class="text-lg md:text-2xl font-bold text-slate-300 whitespace-nowrap">踏步</span>
+                    </div>
+                    
+                    <!-- 手機版暫停與進度 (放右側) -->
+                    <div class="flex items-center space-x-3 md:hidden flex-shrink-0">
+                        <div class="text-lg font-bold text-emerald-400 whitespace-nowrap">
+                            進度: <span class="round-display-text">1 / 10</span>
+                        </div>
+                        <button class="pause-btn px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold shadow-md whitespace-nowrap">
+                            暫停
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 加入 whitespace-nowrap 防止文字換行，並略調 md 尺寸避免電腦版空間擠壓 -->
+                <div class="text-center text-slate-200 text-lg md:text-2xl lg:text-3xl font-bold tracking-widest my-2 md:my-0 whitespace-nowrap">
+                    請找出所有 <span class="text-emerald-400">相同的數字</span>
+                </div>
+
+                <!-- 電腦版：右側控制區 -->
+                <div class="hidden md:flex items-center space-x-3 lg:space-x-6 flex-shrink-0">
+                    <div class="text-2xl lg:text-4xl font-mono font-bold text-amber-400 timer-container-ui whitespace-nowrap w-32 lg:w-48 text-right">
+                        倒數: <span class="time-display-text">5</span>s
+                    </div>
+                    <button class="pause-btn px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold shadow-md transition-colors text-lg z-20 whitespace-nowrap">
+                        暫停
+                    </button>
+                    <div class="text-2xl lg:text-3xl font-bold text-emerald-400 whitespace-nowrap">
+                        進度: <span class="round-display-text">1 / 10</span>
+                    </div>
+                </div>
+
+                <!-- 手機版：倒數計時置中放大 -->
+                <div class="md:hidden w-full text-center timer-container-ui whitespace-nowrap">
+                    <div class="text-3xl font-mono font-bold text-amber-400">
+                        倒數: <span class="time-display-text">5</span>s
+                    </div>
+                </div>
+            </div>
+
+            <!-- 動態數字矩陣容器 -->
+            <div id="number-grid"></div>
+
+            <!-- 暫停遮罩 -->
+            <div id="pause-overlay" class="absolute inset-0 bg-slate-900 bg-opacity-90 z-50 flex flex-col items-center justify-center hidden backdrop-blur-sm">
+                <h2 class="text-5xl md:text-8xl font-black text-amber-400 mb-6 tracking-wider drop-shadow-lg">遊戲暫停</h2>
+                <p class="text-2xl md:text-4xl text-emerald-300 mb-12 font-bold animate-pulse">老師說明中...</p>
+                <button id="resume-btn-overlay" class="px-10 py-4 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-2xl md:text-4xl font-bold shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-transform transform hover:scale-105">
+                    繼續遊戲
+                </button>
+            </div>
+        </div>
+
+        <!-- 畫面 4: 遊戲結束畫面 -->
+        <div id="game-over-screen" class="game-screen z-30 hidden items-center justify-center space-y-8">
+            <h2 class="text-5xl md:text-8xl font-black text-amber-400 drop-shadow-lg">挑戰完成！</h2>
+            
+            <div class="bg-slate-800 p-6 md:p-8 rounded-3xl border border-slate-700 text-center space-y-4 shadow-2xl mx-4">
+                <p class="text-xl md:text-2xl text-slate-300">總共完成</p>
+                <p class="text-7xl md:text-8xl font-black text-emerald-400"><span id="final-score">10</span> 題</p>
+                <p class="text-lg md:text-xl text-slate-400 pt-4">大腦與肢體都充分運動到了，超棒！</p>
+            </div>
+
+            <button id="restart-btn" class="px-10 py-4 bg-blue-600 hover:bg-blue-500 rounded-xl text-2xl md:text-3xl font-bold transition-transform transform hover:scale-105 shadow-lg">
+                返回設定
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // --- YouTube iframe API 初始化 ---
+        let ytPlayer;
+        let isYtReady = false;
+        
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+        window.onYouTubeIframeAPIReady = function() {
+            ytPlayer = new YT.Player('yt-player', {
+                height: '0',
+                width: '0',
+                videoId: 'uXJ62nB3-ZQ', 
+                playerVars: {
+                    'autoplay': 0,
+                    'controls': 0,
+                    'loop': 1,
+                    'playlist': 'uXJ62nB3-ZQ' 
+                },
+                events: {
+                    'onReady': () => { isYtReady = true; }
+                }
+            });
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM 元素
+            const screens = {
+                settings: document.getElementById('settings-screen'),
+                countdown: document.getElementById('countdown-screen'),
+                game: document.getElementById('game-screen'),
+                gameOver: document.getElementById('game-over-screen')
+            };
+            
+            const inputs = {
+                roundTime: document.getElementById('setting-round-time'),
+                totalRounds: document.getElementById('setting-total-rounds'),
+                bpm: document.getElementById('setting-bpm'),
+                matchPairs: document.getElementById('setting-match-pairs'),
+                difficulty: document.getElementById('setting-difficulty'), 
+                bgmEnable: document.getElementById('setting-bgm-enable'),
+                volBgm: document.getElementById('vol-bgm'),
+                volSfx: document.getElementById('vol-sfx'),
+                volTick: document.getElementById('vol-tick')
+            };
+
+            const displays = {
+                countdown: document.getElementById('countdown-text'),
+                timerContainers: document.querySelectorAll('.timer-container-ui'), // 支援 RWD 的多個計時器容器
+                timeTexts: document.querySelectorAll('.time-display-text'),
+                roundTexts: document.querySelectorAll('.round-display-text'),
+                finalScore: document.getElementById('final-score'),
+                beatIndicator: document.getElementById('beat-indicator'),
+                gridContainer: document.getElementById('number-grid'),
+                pauseOverlay: document.getElementById('pause-overlay'), 
+                valBgm: document.getElementById('val-bgm'),
+                valSfx: document.getElementById('val-sfx'),
+                valTick: document.getElementById('val-tick'),
+                gameHeader: document.getElementById('game-header')
+            };
+
+            const btns = {
+                start: document.getElementById('start-btn'),
+                restart: document.getElementById('restart-btn'),
+                pauses: document.querySelectorAll('.pause-btn'), // 支援 RWD 兩個暫停按鈕
+                resumeOverlay: document.getElementById('resume-btn-overlay') 
+            };
+
+            // 遊戲狀態變數
+            let roundTime = 8;
+            let totalRounds = 10;
+            let currentRound = 0;
+            let currentTimer = 0;
+            
+            // 存放此局解答的資訊 [{ el: DOMElement, colorClass: 'reveal-color-X' }, ...]
+            let targetElements = []; 
+            
+            let roundInterval = null;
+            let revealTimeout = null;
+            let isGameRunning = false;
+            let isPaused = false;    
+            let isRevealing = false; 
+
+            // Tone.js 變數
+            let isAudioReady = false;
+            let tickSynth, successSynth, countSynth;
+
+            // UI 更新
+            inputs.volBgm.addEventListener('input', (e) => { displays.valBgm.innerText = e.target.value + '%'; updateVolumes(); });
+            inputs.volSfx.addEventListener('input', (e) => { displays.valSfx.innerText = e.target.value + '%'; updateVolumes(); });
+            inputs.volTick.addEventListener('input', (e) => { displays.valTick.innerText = e.target.value + '%'; updateVolumes(); });
+            inputs.bgmEnable.addEventListener('change', updateVolumes);
+
+            function showScreen(screenName) {
+                Object.values(screens).forEach(s => s.classList.add('hidden'));
+                screens[screenName].classList.remove('hidden');
+            }
+
+            function linearToDb(value) {
+                if (value <= 0) return -Infinity;
+                return 20 * Math.log10(value / 100);
+            }
+
+            function updateVolumes() {
+                const bgmVol = parseInt(inputs.volBgm.value);
+                const sfxVol = parseInt(inputs.volSfx.value);
+                const tickVol = parseInt(inputs.volTick.value);
+
+                if (isYtReady && ytPlayer && ytPlayer.setVolume) {
+                    ytPlayer.setVolume(bgmVol);
+                    if (inputs.bgmEnable.checked && isGameRunning && !isPaused) {
+                        ytPlayer.playVideo();
+                    } else {
+                        ytPlayer.pauseVideo();
+                    }
+                }
+
+                if (isAudioReady) {
+                    successSynth.volume.value = linearToDb(sfxVol);
+                    tickSynth.volume.value = linearToDb(tickVol);
+                    if (countSynth) countSynth.volume.value = linearToDb(tickVol);
+                }
+            }
+
+            async function setupAudio() {
+                if (isAudioReady) return;
+                await Tone.start();
+                
+                tickSynth = new Tone.MembraneSynth({
+                    pitchDecay: 0.01, octaves: 2, oscillator: { type: "triangle" },
+                    envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+
+                successSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.01, decay: 0.1, sustain: 0.3, release: 1 }
+                }).toDestination();
+
+                countSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "square" },
+                    envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+
+                isAudioReady = true;
+                updateVolumes(); 
+            }
+
+            // 動態計算網格大小，提升跨裝置相容性
+            function calculateGridSize() {
+                const difficulty = inputs.difficulty.value;
+                const availableWidth = window.innerWidth * 0.95; 
+                
+                // 動態獲取頂部 UI 高度，加上一點 padding
+                const headerHeight = displays.gameHeader ? displays.gameHeader.offsetHeight : 120;
+                const availableHeight = window.innerHeight - headerHeight - 40; 
+                
+                // 根據螢幕尺寸微調預設的格子大小
+                let minCellSize = window.innerWidth < 768 ? 60 : 85; 
+                let targetMaxCells = 50;
+
+                if (difficulty === 'easy') {
+                    targetMaxCells = 12; 
+                    minCellSize = window.innerWidth < 768 ? 90 : 130;
+                } else if (difficulty === 'medium') {
+                    targetMaxCells = 24; 
+                    minCellSize = window.innerWidth < 768 ? 75 : 100;
+                }
+                
+                let cols = Math.floor(availableWidth / minCellSize);
+                let rows = Math.floor(availableHeight / minCellSize);
+
+                if (cols < 3) cols = 3;
+                if (rows < 3) rows = 3; 
+                
+                while (cols * rows > targetMaxCells) {
+                    if (cols > rows && cols > 3) cols--;
+                    else if (rows > 3) rows--;
+                    else break;
+                }
+                
+                return { cols, rows, total: cols * rows };
+            }
+
+            function generateGrid() {
+                displays.gridContainer.innerHTML = ''; 
+                targetElements = [];
+                
+                const gridSize = calculateGridSize();
+                const totalCells = gridSize.total;
+
+                displays.gridContainer.style.gridTemplateColumns = `repeat(${gridSize.cols}, minmax(0, 1fr))`;
+                displays.gridContainer.style.gridTemplateRows = `repeat(${gridSize.rows}, minmax(0, 1fr))`;
+
+                let numPairs = 1;
+                const mode = inputs.matchPairs.value;
+                if (mode === 'random') {
+                    numPairs = Math.floor(Math.random() * 3) + 1; // 1, 2, or 3
+                } else {
+                    numPairs = parseInt(mode, 10);
+                }
+
+                let pool = Array.from({length: 50}, (_, i) => i + 1);
+                for (let i = pool.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [pool[i], pool[j]] = [pool[j], pool[i]];
+                }
+                
+                const pairNumbers = pool.slice(0, numPairs);
+                const remainingPool = pool.slice(numPairs);
+                const uniqueCount = totalCells - (numPairs * 2);
+                const uniqueNumbers = remainingPool.slice(0, uniqueCount);
+
+                // 分配專屬顏色類別給每一組配對數字
+                const colorMap = {};
+                const colorClasses = ['reveal-color-0', 'reveal-color-1', 'reveal-color-2'];
+                pairNumbers.forEach((num, index) => {
+                    colorMap[num] = colorClasses[index % colorClasses.length];
+                });
+
+                let gridNumbers = [];
+                pairNumbers.forEach(num => {
+                    gridNumbers.push(num); 
+                    gridNumbers.push(num); 
+                });
+                gridNumbers = gridNumbers.concat(uniqueNumbers);
+
+                for (let i = gridNumbers.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [gridNumbers[i], gridNumbers[j]] = [gridNumbers[j], gridNumbers[i]];
+                }
+
+                gridNumbers.forEach(num => {
+                    const btn = document.createElement('div');
+                    btn.className = 'grid-cell';
+                    btn.innerText = num;
+                    
+                    if (pairNumbers.includes(num)) {
+                        // 儲存元素以及該配對對應的專屬顏色
+                        targetElements.push({
+                            el: btn,
+                            colorClass: colorMap[num]
+                        });
+                    }
+
+                    displays.gridContainer.appendChild(btn);
+                });
+            }
+
+            function updateUITexts(elements, text) {
+                elements.forEach(el => el.innerHTML = text);
+            }
+
+            function startRound() {
+                if (currentRound >= totalRounds) {
+                    endGame();
+                    return;
+                }
+                
+                currentRound++;
+                currentTimer = roundTime;
+                isRevealing = false; 
+                
+                updateUITexts(displays.roundTexts, `${currentRound} / ${totalRounds}`);
+                updateUITexts(displays.timeTexts, currentTimer);
+                displays.timerContainers.forEach(c => {
+                    c.classList.remove('text-red-500', 'text-emerald-400');
+                    c.classList.add('text-amber-400');
+                    c.innerHTML = `倒數: <span class="time-display-text">${currentTimer}</span>s`;
+                });
+                
+                generateGrid(); 
+                resumeTimer(); 
+            }
+
+            function resumeTimer() {
+                roundInterval = setInterval(() => {
+                    if (isPaused) return; 
+
+                    currentTimer--;
+                    updateUITexts(document.querySelectorAll('.time-display-text'), currentTimer);
+                    
+                    if (currentTimer <= 3 && currentTimer > 0) {
+                        displays.timerContainers.forEach(c => c.classList.replace('text-amber-400', 'text-red-500'));
+                    }
+
+                    if (currentTimer <= 0) {
+                        clearInterval(roundInterval);
+                        revealAnswer();
+                    }
+                }, 1000);
+            }
+
+            function revealAnswer() {
+                isRevealing = true; 
+                displays.timerContainers.forEach(c => {
+                    c.innerHTML = `<span class="text-emerald-400">解答!</span>`;
+                });
+                
+                // 套用各組配對的專屬顏色動畫
+                targetElements.forEach(item => {
+                    item.el.classList.add(item.colorClass);
+                });
+                
+                if (isAudioReady) {
+                    successSynth.triggerAttackRelease(["C5", "E5", "G5"], "4n");
+                }
+
+                revealTimeout = setTimeout(() => {
+                    if (isGameRunning && !isPaused) {
+                        startRound();
+                    }
+                }, 3000);
+            }
+
+            function startMetronome(bpm) {
+                Tone.Transport.stop();
+                Tone.Transport.cancel();
+                Tone.Transport.bpm.value = bpm;
+
+                Tone.Transport.scheduleRepeat((time) => {
+                    tickSynth.triggerAttackRelease("G3", "16n", time);
+                    Tone.Draw.schedule(() => {
+                        displays.beatIndicator.classList.add('beat-flash');
+                        setTimeout(() => {
+                            displays.beatIndicator.classList.remove('beat-flash');
+                        }, 100); 
+                    }, time);
+                }, "4n"); 
+
+                Tone.Transport.start();
+            }
+
+            function stopMetronome() {
+                Tone.Transport.stop();
+                Tone.Transport.cancel();
+                displays.beatIndicator.classList.remove('beat-flash');
+            }
+
+            async function initGame() {
+                try {
+                    await setupAudio();
+                } catch(e) {
+                    console.log("Audio init failed", e);
+                }
+
+                roundTime = parseInt(inputs.roundTime.value) || 8;
+                totalRounds = parseInt(inputs.totalRounds.value) || 10;
+                const bpm = parseInt(inputs.bpm.value) || 100;
+                
+                currentRound = 0;
+                isGameRunning = true;
+                updateVolumes(); 
+
+                showScreen('countdown');
+                
+                let count = 3;
+                displays.countdown.innerText = count;
+                
+                const countInterval = setInterval(() => {
+                    count--;
+                    if (count > 0) {
+                        displays.countdown.innerText = count;
+                        if(isAudioReady) countSynth.triggerAttackRelease("C4", "16n");
+                    } else {
+                        clearInterval(countInterval);
+                        if(isAudioReady) countSynth.triggerAttackRelease("C5", "8n");
+                        
+                        showScreen('game');
+                        
+                        // 處理視窗大小改變
+                        window.onresize = () => {
+                            if(isGameRunning && !isRevealing && !isPaused) {
+                                // 簡單防抖動
+                                clearTimeout(window.resizeTimer);
+                                window.resizeTimer = setTimeout(generateGrid, 300);
+                            }
+                        };
+
+                        startMetronome(bpm);
+                        startRound(); 
+                    }
+                }, 1000);
+            }
+
+            function endGame() {
+                isGameRunning = false;
+                window.onresize = null;
+                clearInterval(roundInterval);
+                clearTimeout(revealTimeout);
+                stopMetronome();
+                
+                if (isYtReady && ytPlayer && ytPlayer.pauseVideo) {
+                    ytPlayer.pauseVideo();
+                }
+                
+                displays.finalScore.innerText = currentRound;
+                showScreen('gameOver');
+            }
+
+            function togglePause() {
+                if (!isGameRunning) return;
+                isPaused = !isPaused;
+
+                btns.pauses.forEach(btn => {
+                    if (isPaused) {
+                        btn.innerText = "繼續";
+                        btn.classList.replace('bg-amber-600', 'bg-emerald-600');
+                        btn.classList.replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+                    } else {
+                        btn.innerText = "暫停";
+                        btn.classList.replace('bg-emerald-600', 'bg-amber-600');
+                        btn.classList.replace('hover:bg-emerald-500', 'hover:bg-amber-500');
+                    }
+                });
+
+                if (isPaused) {
+                    displays.pauseOverlay.classList.remove('hidden');
+                    clearInterval(roundInterval);
+                    clearTimeout(revealTimeout);
+                    Tone.Transport.pause(); 
+                    if (isYtReady && ytPlayer && ytPlayer.pauseVideo) ytPlayer.pauseVideo(); 
+                } else {
+                    displays.pauseOverlay.classList.add('hidden');
+                    if (isRevealing) {
+                        revealTimeout = setTimeout(() => {
+                            if (isGameRunning && !isPaused) startRound();
+                        }, 2000);
+                    } else {
+                        resumeTimer();
+                    }
+                    Tone.Transport.start(); 
+                    if (inputs.bgmEnable.checked && isYtReady && ytPlayer && ytPlayer.playVideo) ytPlayer.playVideo(); 
+                }
+            }
+
+            // 事件綁定
+            btns.pauses.forEach(btn => btn.addEventListener('click', togglePause));
+            btns.resumeOverlay.addEventListener('click', togglePause);
+            btns.start.addEventListener('click', initGame);
+            
+            btns.restart.addEventListener('click', () => {
+                isGameRunning = false;
+                isPaused = false;
+                
+                btns.pauses.forEach(btn => {
+                    btn.innerText = "暫停";
+                    btn.classList.replace('bg-emerald-600', 'bg-amber-600');
+                    btn.classList.replace('hover:bg-emerald-500', 'hover:bg-amber-500');
+                });
+                displays.pauseOverlay.classList.add('hidden');
+                
+                clearInterval(roundInterval);
+                clearTimeout(revealTimeout);
+                stopMetronome();
+                showScreen('settings');
+            });
+            
+            [btns.start, btns.restart, btns.resumeOverlay, ...btns.pauses].forEach(btn => {
+                btn.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    btn.click();
+                }, {passive: false});
+            });
+
+        });
+    </script>
+</body>
+</html>
